@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mim-moodle-mcp"
+name = "pg-moodle-mcp"
 version = "0.1.0"
-description = "Read-only MCP server for moodle.mimuw.edu.pl (MIM UW Moodle)"
+description = "Read-only MCP server for eNauczanie PG (enauczanie.pg.edu.pl)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -14,10 +14,15 @@ dependencies = [
     "pydantic>=2.7.0",
     "uvicorn>=0.30.0",
     "starlette>=0.38.0",
+    "pypdf>=5.0.0",
+    # Windows has no system time zone database; zoneinfo needs this for Europe/Warsaw.
+    "tzdata>=2024.1",
+    # Windows toast notifications for `pg-moodle-mcp watch`
+    "winotify>=1.1.0; sys_platform == 'win32'",
 ]
 
 [project.scripts]
-mim-moodle-mcp = "mim_moodle_mcp.cli:main"
+pg-moodle-mcp = "pg_moodle_mcp.cli:main"
 
 [dependency-groups]
 dev = [
@@ -28,7 +33,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/mim_moodle_mcp"]
+packages = ["src/pg_moodle_mcp"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

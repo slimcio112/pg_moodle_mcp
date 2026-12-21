@@ -6,8 +6,8 @@ from pathlib import Path
 
 import httpx
 
-from mim_moodle_mcp.config import Settings
-from mim_moodle_mcp.server import build_http_app
+from pg_moodle_mcp.config import Settings
+from pg_moodle_mcp.server import build_http_app
 
 
 async def test_http_health_and_bearer_auth_on_lan(tmp_path: Path) -> None:
@@ -74,7 +74,7 @@ async def test_http_health_and_bearer_auth_on_lan(tmp_path: Path) -> None:
                 },
             )
             assert init_resp.status_code == 200
-            assert "mim-moodle-mcp" in init_resp.text
+            assert "pg-moodle-mcp" in init_resp.text
 
 
 async def test_http_tunnel_allowed_hosts_and_wildcard(tmp_path: Path) -> None:

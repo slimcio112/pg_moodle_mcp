@@ -1,4 +1,4 @@
-"""Configuration management for mim-moodle-mcp."""
+"""Configuration management for pg-moodle-mcp (eNauczanie PG)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,54 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-DEFAULT_MOODLE_URL = "https://moodle.mimuw.edu.pl"
-DEFAULT_CONFIG_DIR = Path.home() / ".config" / "mim-moodle-mcp"
+DEFAULT_MOODLE_URL = "https://enauczanie.pg.edu.pl/2025"
+DEFAULT_CONFIG_DIR = Path.home() / ".config" / "pg-moodle-mcp"
 DEFAULT_CONFIG_FILE = DEFAULT_CONFIG_DIR / "config.json"
 DEFAULT_STATE_FILE = DEFAULT_CONFIG_DIR / "state.json"
+# Project root when installed in editable/dev mode (src layout): <root>/src/pg_moodle_mcp/config.py
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_dotenv_path(explicit: Path | None = None) -> Path:
+    """Find the .env file: explicit path > $PG_MOODLE_ENV_FILE > ./.env > <project root>/.env.
+
+    MCP clients such as Claude Desktop start the server with an arbitrary working
+    directory, so falling back to the project root keeps stdio mode working without
+    hardcoding any absolute (Windows- or Linux-specific) path in the code.
+    """
+    if explicit is not None:
+        return explicit.expanduser()
+    env_override = os.environ.get("PG_MOODLE_ENV_FILE", "").strip()
+    if env_override:
+        return Path(env_override).expanduser()
+    cwd_env = Path.cwd() / ".env"
+    if cwd_env.is_file():
+        return cwd_env
+    return PROJECT_ROOT / ".env"
+
+
+def upsert_dotenv(dotenv_path: Path, values: dict[str, str]) -> Path:
+    """Set KEY=value lines in a .env file, keeping all other lines and comments intact."""
+    dotenv_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = (
+        dotenv_path.read_text(encoding="utf-8").splitlines() if dotenv_path.is_file() else []
+    )
+    remaining = dict(values)
+    out: list[str] = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
+        if key in remaining:
+            out.append(f"{key}={remaining.pop(key)}")
+        else:
+            out.append(line)
+    for key, val in remaining.items():
+        out.append(f"{key}={val}")
+    dotenv_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    try:
+        os.chmod(dotenv_path, 0o600)
+    except OSError:
+        pass
+    return dotenv_path
 
 
 def _load_dotenv(dotenv_path: Path) -> dict[str, str]:
@@ -55,12 +99,15 @@ def save_token_config(
     existing["moodle_url"] = moodle_url.rstrip("/")
     existing["moodle_token"] = token.strip()
     path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-    os.chmod(path, 0o600)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
     return path
 
 
 class Settings(BaseModel):
-    """Runtime settings for the MIM Moodle MCP server."""
+    """Runtime settings for the eNauczanie PG MCP server."""
 
     moodle_url: str = Field(default=DEFAULT_MOODLE_URL)
     moodle_token: str = Field(default="")
@@ -84,10 +131,10 @@ class Settings(BaseModel):
     ) -> Settings:
         """Load settings with precedence: environment > .env > config.json > defaults."""
         cfg_path = config_path or Path(
-            os.environ.get("MIM_MOODLE_CONFIG_FILE", str(DEFAULT_CONFIG_FILE))
+            os.environ.get("PG_MOODLE_CONFIG_FILE", str(DEFAULT_CONFIG_FILE))
         )
         file_cfg = _load_json_config(cfg_path)
-        dotenv_vals = _load_dotenv(dotenv_path or Path.cwd() / ".env")
+        dotenv_vals = _load_dotenv(resolve_dotenv_path(dotenv_path))
 
         def get_str(env_key: str, cfg_key: str, default: str = "") -> str:
             if env_key in os.environ and os.environ[env_key] != "":
@@ -109,7 +156,7 @@ class Settings(BaseModel):
             return []
 
         moodle_url = get_str("MOODLE_URL", "moodle_url", DEFAULT_MOODLE_URL).rstrip("/")
-        state_raw = get_str("MIM_MOODLE_STATE_FILE", "state_file", str(DEFAULT_STATE_FILE))
+        state_raw = get_str("PG_MOODLE_STATE_FILE", "state_file", str(DEFAULT_STATE_FILE))
         mcp_path = get_str("MCP_PATH", "mcp_path", "/mcp")
         if not mcp_path.startswith("/"):
             mcp_path = f"/{mcp_path}"

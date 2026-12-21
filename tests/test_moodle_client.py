@@ -6,7 +6,7 @@ import httpx
 import pytest
 import respx
 
-from mim_moodle_mcp.moodle import (
+from pg_moodle_mcp.moodle import (
     READ_ONLY_FUNCTIONS,
     MoodleAccessError,
     MoodleAuthError,
@@ -52,9 +52,9 @@ def test_flatten_moodle_params() -> None:
 async def test_blocks_non_readonly_functions_before_network(blocked_fn: str) -> None:
     assert blocked_fn not in READ_ONLY_FUNCTIONS
     with respx.mock(assert_all_called=False) as mock:
-        route = mock.post("https://moodle.mimuw.edu.pl/webservice/rest/server.php")
+        route = mock.post("https://enauczanie.pg.edu.pl/2025/webservice/rest/server.php")
         async with MoodleClient(
-            base_url="https://moodle.mimuw.edu.pl",
+            base_url="https://enauczanie.pg.edu.pl/2025",
             token="secret-token-value-123456",
         ) as client:
             with pytest.raises(ReadOnlyViolationError):
@@ -64,11 +64,11 @@ async def test_blocks_non_readonly_functions_before_network(blocked_fn: str) -> 
 
 async def test_caches_read_only_calls_and_respects_bypass() -> None:
     with respx.mock() as mock:
-        route = mock.post("https://moodle.mimuw.edu.pl/webservice/rest/server.php").mock(
-            return_value=httpx.Response(200, json={"userid": 42, "sitename": "Moodle MIM UW"})
+        route = mock.post("https://enauczanie.pg.edu.pl/2025/webservice/rest/server.php").mock(
+            return_value=httpx.Response(200, json={"userid": 42, "sitename": "eNauczanie PG"})
         )
         async with MoodleClient(
-            base_url="https://moodle.mimuw.edu.pl",
+            base_url="https://enauczanie.pg.edu.pl/2025",
             token="secret-token-value-123456",
             cache_ttl=60.0,
         ) as client:
@@ -83,7 +83,7 @@ async def test_caches_read_only_calls_and_respects_bypass() -> None:
 async def test_maps_moodle_auth_and_access_errors_and_redacts_token() -> None:
     secret = "super-secret-token-999999"
     with respx.mock() as mock:
-        mock.post("https://moodle.mimuw.edu.pl/webservice/rest/server.php").mock(
+        mock.post("https://enauczanie.pg.edu.pl/2025/webservice/rest/server.php").mock(
             side_effect=[
                 httpx.Response(
                     200,
@@ -105,7 +105,7 @@ async def test_maps_moodle_auth_and_access_errors_and_redacts_token() -> None:
             ]
         )
         async with MoodleClient(
-            base_url="https://moodle.mimuw.edu.pl",
+            base_url="https://enauczanie.pg.edu.pl/2025",
             token=secret,
             cache_ttl=0,
         ) as client:

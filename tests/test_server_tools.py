@@ -11,10 +11,10 @@ from urllib.parse import parse_qs
 import httpx
 import respx
 
-from mim_moodle_mcp.config import Settings
-from mim_moodle_mcp.moodle import MoodleClient
-from mim_moodle_mcp.server import build_mcp_server
-from mim_moodle_mcp.state import StateStore
+from pg_moodle_mcp.config import Settings
+from pg_moodle_mcp.moodle import MoodleClient
+from pg_moodle_mcp.server import build_mcp_server
+from pg_moodle_mcp.state import StateStore
 
 
 def _extract_result_dict(tool_result: Any) -> dict[str, Any]:
@@ -54,8 +54,8 @@ async def test_get_whats_new_aggregates_and_tolerates_partial_errors(tmp_path: P
             return httpx.Response(
                 200,
                 json={
-                    "sitename": "Moodle MIM UW",
-                    "siteurl": "https://moodle.mimuw.edu.pl",
+                    "sitename": "eNauczanie PG",
+                    "siteurl": "https://enauczanie.pg.edu.pl/2025",
                     "userid": 7,
                     "username": "jk123456",
                     "fullname": "Jan Kowalski",
@@ -84,7 +84,7 @@ async def test_get_whats_new_aggregates_and_tolerates_partial_errors(tmp_path: P
                             "read": False,
                             "timecreated": recent_ts,
                             "smallmessage": "<p>Otrzymałeś <b>10/10</b></p>",
-                            "contexturl": "https://moodle.mimuw.edu.pl/mod/assign/view.php?id=5",
+                            "contexturl": "https://enauczanie.pg.edu.pl/2025/mod/assign/view.php?id=5",
                         }
                     ],
                 },
@@ -194,7 +194,7 @@ async def test_get_whats_new_aggregates_and_tolerates_partial_errors(tmp_path: P
         raise AssertionError(f"Unexpected wsfunction in test: {fn}")
 
     with respx.mock() as mock:
-        mock.post("https://moodle.mimuw.edu.pl/webservice/rest/server.php").mock(
+        mock.post("https://enauczanie.pg.edu.pl/2025/webservice/rest/server.php").mock(
             side_effect=_moodle_dispatch
         )
         state_store = StateStore(tmp_path / "state.json")

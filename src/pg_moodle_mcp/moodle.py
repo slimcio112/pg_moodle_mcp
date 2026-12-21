@@ -6,7 +6,7 @@ import asyncio
 import json
 import time
 from typing import Any, Self
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -94,6 +94,9 @@ def flatten_moodle_params(params: dict[str, Any] | None) -> list[tuple[str, str]
     return out
 
 
+MAX_DOWNLOAD_BYTES = 15 * 1024 * 1024
+
+
 class MoodleClient:
     """Async read-only client for Moodle's /webservice/rest/server.php endpoint."""
 
@@ -115,7 +118,7 @@ class MoodleClient:
         self._owns_client = http_client is None
         self._client = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(timeout),
-            headers={"User-Agent": "mim-moodle-mcp/0.1 (read-only)"},
+            headers={"User-Agent": "pg-moodle-mcp/0.1 (read-only)"},
             follow_redirects=True,
         )
         self._cache: dict[str, tuple[float, Any]] = {}
@@ -160,7 +163,7 @@ class MoodleClient:
 
         if not self._token:
             raise MoodleAuthError(
-                "MOODLE_TOKEN is not configured. Run `mim-moodle-mcp login` to authenticate."
+                "MOODLE_TOKEN is not configured. Run `pg-moodle-mcp login` to authenticate."
             )
 
         cache_key = ""
@@ -208,7 +211,7 @@ class MoodleClient:
             if code in {"invalidtoken", "expiredtoken", "missingparam"}:
                 raise MoodleAuthError(
                     f"Moodle authentication failed ({code}): {message}. "
-                    "Re-run `mim-moodle-mcp login` to refresh your token."
+                    "Re-run `pg-moodle-mcp login` to refresh your token."
                 )
             if code in {"accessexception", "nopermissions", "servicenotavailable"}:
                 raise MoodleAccessError(
@@ -220,6 +223,64 @@ class MoodleClient:
             self._cache[cache_key] = (time.monotonic() + self.cache_ttl, data)
 
         return data
+
+    def _to_webservice_file_url(self, file_url: str) -> str:
+        """Validate that a file URL points at this Moodle's pluginfile endpoint.
+
+        The token is appended to the request, so refusing any other host or path keeps it
+        from ever being sent anywhere except this Moodle instance.
+        """
+        base = urlsplit(self.base_url)
+        target = urlsplit(file_url.strip())
+        if target.scheme != base.scheme or target.netloc.lower() != base.netloc.lower():
+            raise MoodleAccessError("Only files hosted on this eNauczanie instance can be read.")
+        base_path = base.path.rstrip("/")
+        path = target.path
+        if path.startswith(f"{base_path}/pluginfile.php/"):
+            path = f"{base_path}/webservice/pluginfile.php/" + path[len(f"{base_path}/pluginfile.php/"):]
+        if not path.startswith(f"{base_path}/webservice/pluginfile.php/"):
+            raise MoodleAccessError("Only Moodle file URLs (pluginfile.php) can be read.")
+        return urlunsplit((target.scheme, target.netloc, path, "", ""))
+
+    async def download_file(
+        self, file_url: str, *, max_bytes: int = MAX_DOWNLOAD_BYTES
+    ) -> tuple[bytes, str]:
+        """Download a course file (read-only). Returns (content, content_type)."""
+        if not self._token:
+            raise MoodleAuthError("MOODLE_TOKEN is not configured. Run `pg-moodle-mcp login`.")
+        url = self._to_webservice_file_url(file_url)
+        try:
+            async with self._semaphore, self._client.stream(
+                "GET",
+                url,
+                params={"token": self._token},
+                follow_redirects=False,
+            ) as resp:
+                if resp.status_code != 200:
+                    raise MoodleError(f"Could not download file (HTTP {resp.status_code}).")
+                ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise MoodleError(
+                            f"File is larger than {max_bytes // (1024 * 1024)} MB; not downloaded."
+                        )
+                    chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            raise MoodleError(self._redact(f"HTTP error downloading file: {exc}")) from None
+        content = b"".join(chunks)
+        if ctype == "application/json" and content.lstrip().startswith(b"{"):
+            try:
+                data = json.loads(content)
+            except ValueError:
+                data = None
+            if isinstance(data, dict) and ("error" in data or "errorcode" in data):
+                raise MoodleAccessError(
+                    self._redact(f"Moodle refused the file: {data.get('error') or data.get('errorcode')}")
+                )
+        return content, ctype
 
     async def get_site_info(self, *, bypass_cache: bool = False) -> dict[str, Any]:
         if self._site_info is not None and not bypass_cache:

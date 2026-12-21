@@ -1,4 +1,4 @@
-"""MCP server exposing strictly read-only tools for moodle.mimuw.edu.pl."""
+"""MCP server exposing strictly read-only tools for eNauczanie PG (Moodle)."""
 
 from __future__ import annotations
 
@@ -19,15 +19,16 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from mim_moodle_mcp import __version__
-from mim_moodle_mcp.config import Settings
-from mim_moodle_mcp.html_utils import WARSAW_TZ, format_timestamp, html_to_text, parse_iso_timestamp
-from mim_moodle_mcp.moodle import (
+from pg_moodle_mcp import __version__
+from pg_moodle_mcp.config import Settings
+from pg_moodle_mcp.files import extract_text
+from pg_moodle_mcp.html_utils import WARSAW_TZ, format_timestamp, html_to_text, parse_iso_timestamp
+from pg_moodle_mcp.moodle import (
     READ_ONLY_FUNCTIONS,
     MoodleClient,
     MoodleError,
 )
-from mim_moodle_mcp.state import StateStore
+from pg_moodle_mcp.state import StateStore
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ def build_mcp_server(
     client: MoodleClient | None = None,
     state_store: StateStore | None = None,
 ) -> MCPServer[Any]:
-    """Create and configure the read-only MIM Moodle MCPServer instance."""
+    """Create and configure the read-only eNauczanie PG MCPServer instance."""
     owns_client = client is None
     moodle = client or MoodleClient(
         base_url=settings.moodle_url,
@@ -138,12 +139,12 @@ def build_mcp_server(
                 await moodle.aclose()
 
     mcp = MCPServer(
-        name="mim-moodle-mcp",
-        title="MIM UW Moodle (Read-Only)",
+        name="pg-moodle-mcp",
+        title="eNauczanie PG (Read-Only)",
         description=(
-            "Strictly read-only MCP server for https://moodle.mimuw.edu.pl/ providing "
-            "calendar events, deadlines, grades, assignments, quizzes, forums, course contents, "
-            "notifications, and 'what's new' digests."
+            "Strictly read-only MCP server for eNauczanie PG (Gdańsk University of Technology "
+            "Moodle) providing calendar events, deadlines, grades, assignments, quizzes, forums, "
+            "course contents and files, notifications, and 'what's new' digests."
         ),
         instructions=(
             "All tools on this server are strictly read-only and never submit assignments, "
@@ -159,7 +160,7 @@ def build_mcp_server(
         return JSONResponse(
             {
                 "status": "ok",
-                "service": "mim-moodle-mcp",
+                "service": "pg-moodle-mcp",
                 "version": __version__,
                 "moodle_url": settings.moodle_url,
                 "read_only": True,
@@ -169,7 +170,7 @@ def build_mcp_server(
 
     @mcp.tool(
         annotations=READ_ONLY_ANNOTATIONS,
-        description="Get authenticated MIMoodle user info, site version, and available read-only API capabilities.",
+        description="Get authenticated eNauczanie PG user info, site version, and available read-only API capabilities.",
     )
     async def get_account_info() -> dict[str, Any]:
         info = await moodle.get_site_info()
@@ -591,6 +592,9 @@ def build_mcp_server(
                         {
                             "filename": c.get("filename"),
                             "type": c.get("type"),
+                            "mimetype": c.get("mimetype"),
+                            "filesize": c.get("filesize"),
+                            "fileurl": c.get("fileurl"),
                             "modified_at": format_timestamp(c.get("timemodified")),
                         }
                         for c in contents[:20]
@@ -607,6 +611,33 @@ def build_mcp_server(
                 }
             )
         return {"course_id": course_id, "section_count": len(sections), "sections": sections}
+
+    @mcp.tool(
+        annotations=READ_ONLY_ANNOTATIONS,
+        description=(
+            "Read the text of a course file (PDF, TXT, HTML, Markdown, LaTeX source, code...) "
+            "from eNauczanie PG. Pass a `fileurl` returned by get_course_contents, "
+            "list_assignments (attachments) or get_discussion_posts (attachments). "
+            "Use `page_from`/`page_to` (1-based) to read part of a long PDF."
+        ),
+    )
+    async def read_course_file(
+        file_url: str,
+        page_from: int | None = None,
+        page_to: int | None = None,
+        max_chars: int = 30000,
+    ) -> dict[str, Any]:
+        content, ctype = await moodle.download_file(file_url)
+        filename = file_url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+        result = extract_text(
+            content,
+            content_type=ctype,
+            filename=filename,
+            page_from=page_from,
+            page_to=page_to,
+            max_chars=max(1000, min(max_chars, 200000)),
+        )
+        return {"file_url": file_url.split("?", 1)[0], "filename": filename, **result}
 
     @mcp.tool(
         annotations=READ_ONLY_ANNOTATIONS,
@@ -647,7 +678,7 @@ def build_mcp_server(
     @mcp.tool(
         annotations=READ_ONLY_ANNOTATIONS,
         description=(
-            "Digest of everything new on MIMoodle since a given time: unread/recent notifications, "
+            "Digest of everything new on eNauczanie PG since a given time: unread/recent notifications, "
             "new or updated grades, new forum discussions/announcements, updated course modules, "
             "new/updated assignments, and upcoming deadlines. "
             "Pass `since` (ISO-8601), `days` (default 7), or `use_last_checked=True`."

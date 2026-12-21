@@ -7,16 +7,16 @@ import hashlib
 
 import pytest
 
-from mim_moodle_mcp.auth import build_mobile_launch_url, decode_mobile_token_input
+from pg_moodle_mcp.auth import build_mobile_launch_url, decode_mobile_token_input
 
 
 def test_build_mobile_launch_url() -> None:
     url, passport = build_mobile_launch_url(
-        "https://moodle.mimuw.edu.pl/",
+        "https://enauczanie.pg.edu.pl/2025",
         passport="abc123",
     )
     assert passport == "abc123"
-    assert url.startswith("https://moodle.mimuw.edu.pl/admin/tool/mobile/launch.php?")
+    assert url.startswith("https://enauczanie.pg.edu.pl/2025/admin/tool/mobile/launch.php?")
     assert "service=moodle_mobile_app" in url
     assert "passport=abc123" in url
     assert "urlscheme=moodlemobile" in url
@@ -24,7 +24,7 @@ def test_build_mobile_launch_url() -> None:
 
 
 def test_decode_mobile_callback_with_valid_signature() -> None:
-    base = "https://moodle.mimuw.edu.pl"
+    base = "https://enauczanie.pg.edu.pl/2025"
     passport = "nonce42"
     sig = hashlib.md5(f"{base}{passport}".encode()).hexdigest()
     payload = base64.b64encode(f"{sig}:::deadbeef0123456789abcdef01234567:::privtok".encode()).decode()
@@ -44,7 +44,7 @@ def test_decode_mobile_callback_rejects_mismatched_signature() -> None:
     with pytest.raises(ValueError, match="signature mismatch"):
         decode_mobile_token_input(
             f"moodlemobile://token={payload}",
-            expected_moodle_url="https://moodle.mimuw.edu.pl",
+            expected_moodle_url="https://enauczanie.pg.edu.pl/2025",
             expected_passport="expected_nonce",
         )
 
@@ -61,3 +61,12 @@ def test_decode_invalid_input_raises() -> None:
         decode_mobile_token_input("short")
     with pytest.raises(ValueError):
         decode_mobile_token_input("moodlemobile://token=not-valid-base64!!!")
+
+
+def test_decode_accepts_bare_base64_and_decoded_forms() -> None:
+    token = "deadbeef0123456789abcdef01234567"
+    payload = base64.b64encode(f"somesig:::{token}".encode()).decode()
+    assert decode_mobile_token_input(payload).wstoken == token
+    assert decode_mobile_token_input(f"somesig:::{token}").wstoken == token
+    assert decode_mobile_token_input(f"moodlemobile://token={payload}").wstoken == token
+    assert decode_mobile_token_input(token).wstoken == token
